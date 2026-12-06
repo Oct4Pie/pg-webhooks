@@ -182,7 +182,9 @@ DECLARE
 BEGIN
     SELECT * INTO job FROM webhooks.outbox
     WHERE id = delivery AND state = 'leased' AND lease_token = token FOR UPDATE;
-    IF NOT FOUND OR job.available_at <= clock_timestamp() THEN RETURN false; END IF;
+    IF NOT FOUND OR job.available_at <= clock_timestamp() THEN
+        RETURN false;
+    END IF;
     final_state := CASE WHEN status BETWEEN 200 AND 299 THEN 'delivered'
         WHEN retry_ms IS NULL OR job.attempt_count >= job.max_attempts THEN 'dead' ELSE 'pending' END;
     UPDATE webhooks.outbox SET state = final_state, lease_token = NULL,

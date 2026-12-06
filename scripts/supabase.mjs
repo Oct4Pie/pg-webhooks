@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import { connect, freePort, migrate, projectDir } from "./local.mjs";
+import { connect, migrate, projectDir } from "./local.mjs";
 
 const run = promisify(execFile);
 const command = "node_modules/.bin/supabase";
@@ -12,10 +13,21 @@ export async function supabase() {
   const workdir = resolve(project.directory);
   let db;
   let started = false;
-  const { stdout } = await run("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]);
-  const invoke = (args) => run(command, [...args, "--workdir", workdir], {
-    timeout: 900_000, maxBuffer: 4_000_000, env: { ...process.env, DOCKER_HOST: process.env.DOCKER_HOST || stdout.trim() },
-  });
+  const { stdout } = await run("docker", [
+    "context",
+    "inspect",
+    "--format",
+    "{{.Endpoints.docker.Host}}",
+  ]);
+  const invoke = (args) =>
+    run(command, [...args, "--workdir", workdir], {
+      timeout: 900_000,
+      maxBuffer: 4_000_000,
+      env: {
+        ...process.env,
+        DOCKER_HOST: process.env.DOCKER_HOST || stdout.trim(),
+      },
+    });
   const close = async () => {
     try {
       await db?.end();
@@ -32,17 +44,25 @@ export async function supabase() {
     await invoke(["init"]);
     const file = `${workdir}/supabase/config.toml`;
     let config = await readFile(file, "utf8");
-    const port = await freePort();
+    const server = createServer();
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    await new Promise((resolve) => server.close(resolve));
     config = config.replace(/^port = 54322$/m, `port = ${port}`);
-    config = config.replace(/^project_id = .*$/m, `project_id = "${workdir.split("/").at(-1)}"`);
-    // Run the database only. Keep this separate from existing local Supabase projects.
-    const excluded = "gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor";
+    config = config.replace(
+      /^project_id = .*$/m,
+      `project_id = "${workdir.split("/").at(-1)}"`,
+    );
+    const excluded =
+      "gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor";
     await writeFile(file, config);
     started = true;
     try {
       await invoke(["start", "-x", excluded]);
     } catch (error) {
-      throw new Error(`Supabase local start failed (exit ${error.code ?? "unknown"}): ${error.stderr?.slice(-2000)}`);
+      throw new Error(
+        `Supabase local start failed (exit ${error.code ?? "unknown"}): ${error.stderr?.slice(-2000)}`,
+      );
     }
     const url = `postgresql://postgres:postgres@127.0.0.1:${port}/postgres`;
     db = connect(url);

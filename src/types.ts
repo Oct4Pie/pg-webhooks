@@ -17,15 +17,12 @@ export interface Envelope {
 
 export interface Endpoint {
   id: string;
-  name: string;
   url: string;
   secret: Envelope;
   previous_secret: Envelope | null;
   previous_until: Date | null;
-  enabled: boolean;
   concurrency: number;
   rate_per_second: number;
-  max_attempts: number;
 }
 
 export interface Job {

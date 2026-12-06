@@ -1,4 +1,3 @@
--- Pass the pre-created login/producer roles as psql variables.
 GRANT USAGE ON SCHEMA webhooks TO :"runtime_role", :"producer_role";
 GRANT SELECT, INSERT, UPDATE ON webhooks.endpoints TO :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON webhooks.subscriptions TO :"runtime_role";

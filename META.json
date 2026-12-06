@@ -10,7 +10,7 @@
       "version": "1.0.0"
     }
   },
-  "prereqs": {"runtime": {"requires": {"PostgreSQL": "15.0.0"}}},
-  "meta-spec": {"version": "1.0.0", "url": "https://pgxn.org/meta/spec.txt"},
+  "prereqs": { "runtime": { "requires": { "PostgreSQL": "15.0.0" } } },
+  "meta-spec": { "version": "1.0.0", "url": "https://pgxn.org/meta/spec.txt" },
   "generated_by": "CommitRelay"
 }

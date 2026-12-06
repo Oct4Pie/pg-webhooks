@@ -1,4 +1,3 @@
--- Optional. Run as the schema owner after enabling pg_net.
 CREATE TABLE IF NOT EXISTS webhooks.doorbell (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     url text NOT NULL,

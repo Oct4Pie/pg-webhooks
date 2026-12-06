@@ -1,7 +1,6 @@
 import type { Envelope } from "./types";
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 function base64(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes));
@@ -13,14 +12,25 @@ function bytes(value: string) {
 
 function aes(key: Uint8Array<ArrayBuffer>) {
   if (key.length !== 32) throw new Error("Encryption key must be 32 bytes");
-  return crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt", "decrypt"]);
+  return crypto.subtle.importKey("raw", key, "AES-GCM", false, [
+    "encrypt",
+    "decrypt",
+  ]);
 }
 
-async function encrypt(key: CryptoKey, data: Uint8Array<ArrayBuffer>, context: string) {
+async function encrypt(
+  key: CryptoKey,
+  data: Uint8Array<ArrayBuffer>,
+  context: string,
+) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = new Uint8Array(await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: encoder.encode(context) }, key, data,
-  ));
+  const encrypted = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: encoder.encode(context) },
+      key,
+      data,
+    ),
+  );
   const result = new Uint8Array(iv.length + encrypted.length);
   result.set(iv);
   result.set(encrypted, iv.length);
@@ -29,9 +39,17 @@ async function encrypt(key: CryptoKey, data: Uint8Array<ArrayBuffer>, context: s
 
 async function decrypt(key: CryptoKey, value: string, context: string) {
   const raw = bytes(value);
-  return new Uint8Array(await crypto.subtle.decrypt({
-    name: "AES-GCM", iv: raw.subarray(0, 12), additionalData: encoder.encode(context),
-  }, key, raw.subarray(12)));
+  return new Uint8Array(
+    await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: raw.subarray(0, 12),
+        additionalData: encoder.encode(context),
+      },
+      key,
+      raw.subarray(12),
+    ),
+  );
 }
 
 export async function newSecret(kek: string, endpoint: string) {
@@ -44,18 +62,38 @@ export async function newSecret(kek: string, endpoint: string) {
   return { envelope, signingSecret: `whsec_${base64(material)}` };
 }
 
-export async function openSecret(kek: string, endpoint: string, secret: Envelope) {
-  const key = await decrypt(await aes(bytes(kek)), secret.wrapped, `key:${endpoint}`);
+export async function openSecret(
+  kek: string,
+  endpoint: string,
+  secret: Envelope,
+) {
+  const key = await decrypt(
+    await aes(bytes(kek)),
+    secret.wrapped,
+    `key:${endpoint}`,
+  );
   return decrypt(await aes(key), secret.body, `signing:${endpoint}`);
 }
 
-export async function sign(id: string, body: string, keys: Uint8Array<ArrayBuffer>[], now = Date.now()) {
-  const timestamp = Math.floor(now / 1000).toString();
+export async function sign(
+  id: string,
+  body: string,
+  keys: Uint8Array<ArrayBuffer>[],
+) {
+  const timestamp = Math.floor(Date.now() / 1000).toString();
   const message = encoder.encode(`${id}.${timestamp}.${body}`);
-  const signatures = await Promise.all(keys.map(async (key) => {
-    const hmac = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    return `v1,${base64(new Uint8Array(await crypto.subtle.sign("HMAC", hmac, message)))}`;
-  }));
+  const signatures = await Promise.all(
+    keys.map(async (key) => {
+      const hmac = await crypto.subtle.importKey(
+        "raw",
+        key,
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
+      return `v1,${base64(new Uint8Array(await crypto.subtle.sign("HMAC", hmac, message)))}`;
+    }),
+  );
   return {
     "content-type": "application/json",
     "webhook-id": id,
@@ -66,8 +104,13 @@ export async function sign(id: string, body: string, keys: Uint8Array<ArrayBuffe
 
 export async function authorized(request: Request, key?: string) {
   if (!key || key.length < 32) return false;
-  const [expected, received] = await Promise.all([key, request.headers.get("authorization") ?? ""]
-    .map((value, index) => crypto.subtle.digest("SHA-256", encoder.encode(index === 0 ? `Bearer ${value}` : value))));
+  const [expected, received] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(`Bearer ${key}`)),
+    crypto.subtle.digest(
+      "SHA-256",
+      encoder.encode(request.headers.get("authorization") ?? ""),
+    ),
+  ]);
   let difference = 0;
   const left = new Uint8Array(expected);
   const right = new Uint8Array(received);
