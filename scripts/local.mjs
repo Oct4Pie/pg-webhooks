@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -46,9 +46,18 @@ export async function migrate(db) {
 export async function postgres() {
   const name = `commitrelay-pg-${id()}`;
   const password = id();
-  const close = async () => { await run("docker", ["rm", "-f", "-v", name]); };
+  const remove = ["rm", "-f", "-v", name];
+  const removeOnExit = () => {
+    // Miniflare exits synchronously on signals, so async finally blocks may not run.
+    try { execFileSync("docker", remove, { stdio: "ignore", timeout: 10_000 }); } catch {}
+  };
+  const close = async () => {
+    await run("docker", remove);
+    process.off("exit", removeOnExit);
+  };
   await run("docker", ["run", "--detach", "--name", name, "--publish", "127.0.0.1::5432",
     "--env", `POSTGRES_PASSWORD=${password}`, image], { timeout: 600_000 });
+  process.once("exit", removeOnExit);
   let db;
   try {
     const { stdout } = await run("docker", ["port", name, "5432/tcp"]);
@@ -108,6 +117,7 @@ export async function localWorker(url, { receiver, keys = localKeys(), persist, 
     } } : {},
     ...(persist && { resourcePersistencePath: persist }),
     unsafeTriggerHandlers: true,
+    cf: false,
     host,
     port: 0,
   }));
