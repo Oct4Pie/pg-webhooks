@@ -188,11 +188,10 @@ async function replay(db: Client, request: Request) {
     ), inserted AS (
       INSERT INTO webhooks.outbox (event_id, endpoint_id, max_attempts, replay_of, replay_request)
       SELECT event_id, endpoint_id, max_attempts, id, $7 FROM originals
-      ON CONFLICT (replay_of, replay_request) DO NOTHING RETURNING id, replay_of
+      ON CONFLICT (replay_of, replay_request) DO UPDATE SET replay_request = excluded.replay_request
+      RETURNING id, replay_of
     )
-    SELECT id, replay_of FROM inserted
-    UNION ALL SELECT o.id, o.replay_of FROM webhooks.outbox o JOIN originals s ON s.id = o.replay_of
-    WHERE o.replay_request = $7`, [delivery, event, endpoint, from, to, limit, key]);
+    SELECT id, replay_of FROM inserted`, [delivery, event, endpoint, from, to, limit, key]);
   return Response.json({ request_id: key, items: rows }, { status: 202 });
 }
 

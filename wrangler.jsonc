@@ -5,6 +5,7 @@
   "compatibility_date": "2025-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "rules": [{"type": "Text", "globs": ["**/*.html"]}],
+  "secrets": {"required": ["API_KEY", "KEK"]},
   "vars": {"RETENTION_DAYS": "30"},
   "durable_objects": {
     "bindings": [

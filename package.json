@@ -4,7 +4,8 @@
   "description": "Send signed, retried webhooks from your Postgres transaction",
   "scripts": {
     "demo": "node scripts/demo.mjs",
-    "test": "tsc && node --test --test-concurrency=1 test/*.test.mjs"
+    "test": "tsc && node --test --test-concurrency=1 test/*.test.mjs",
+    "load": "node scripts/load.mjs"
   },
   "author": "oct4pie <65843843+Oct4Pie@users.noreply.github.com>",
   "license": "MIT",

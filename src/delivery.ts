@@ -8,7 +8,8 @@ import { postPinned, UnsafeEndpoint, type Dial } from "./transport";
 import type { Endpoint, Env, Job } from "./types";
 
 const dial: Dial = async (ip, host, signal) => {
-  const socket = connect({ hostname: ip, port: 443 }, { secureTransport: "starttls", allowHalfOpen: false });
+  const hostname = ip.includes(":") ? `[${ip}]` : ip;
+  const socket = connect({ hostname, port: 443 }, { secureTransport: "starttls", allowHalfOpen: false });
   void socket.closed.catch(() => {});
   const close = () => { void socket.close().catch(() => {}); };
   signal.addEventListener("abort", close, { once: true });
@@ -45,7 +46,7 @@ async function bodyFor(db: Client, env: Env, eventId: string) {
   return event.body;
 }
 
-async function deliver(db: Client, env: Env, endpoint: Endpoint, job: Job) {
+async function deliver(db: Client, env: Env, endpoint: Endpoint, job: Job, admit: () => Promise<void>) {
   let status: number | null = null;
   let error: string | null = null;
   let delay: number | null = null;
@@ -59,6 +60,7 @@ async function deliver(db: Client, env: Env, endpoint: Endpoint, job: Job) {
       keys.push(await openSecret(env.KEK, endpoint.id, endpoint.previous_secret));
     }
     const headers = await sign(job.id, body, keys);
+    await admit();
     const signal = AbortSignal.timeout(HTTP_TIMEOUT_MS);
     const response = env.LOCAL_RECEIVER && new URL(endpoint.url).hostname === "receiver.test"
       ? await env.LOCAL_RECEIVER.fetch(endpoint.url, { method: "POST", headers, body, redirect: "manual", signal })
@@ -102,9 +104,11 @@ export class EndpointGate extends DurableObject<Env> {
           const { rows: jobs } = await db.query<Job>("SELECT * FROM webhooks.claim($1, $2, $3)",
             [endpointId, permits, LEASE_SECONDS]);
           if (!jobs.length) break;
-          started.push(...jobs.map(() => Date.now()));
-          await this.ctx.storage.put("started", started);
-          const outcomes = await Promise.allSettled(jobs.map((job) => deliver(db, this.env, endpoint, job)));
+          const admit = async () => {
+            started.push(Date.now());
+            await this.ctx.storage.put("started", started.slice());
+          };
+          const outcomes = await Promise.allSettled(jobs.map((job) => deliver(db, this.env, endpoint, job, admit)));
           if (outcomes.some((outcome) => outcome.status === "rejected")) {
             console.error("Could not finalize endpoint batch", endpointId);
             break;

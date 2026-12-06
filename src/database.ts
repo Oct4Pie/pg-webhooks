@@ -7,11 +7,13 @@ export async function database<T>(env: Env, run: (db: Client) => Promise<T>): Pr
     connectionTimeoutMillis: 4_000,
     query_timeout: 8_000,
   });
-  db.on("error", () => console.error("Postgres connection lost"));
+  let closing = false;
+  db.on("error", () => { if (!closing) console.error("Postgres connection lost"); });
   try {
     await db.connect();
     return await run(db);
   } finally {
+    closing = true;
     await db.end();
   }
 }
