@@ -1,28 +1,6 @@
-# Producer, receiver and operator reference
+# Producer and receiver API
 
-## Produce an event
-
-Create an endpoint and subscribe it to the event type first. In the same transaction as your domain write, call the function as a trusted backend role with `EXECUTE`.
-
-```sql
-BEGIN;
--- Write your business changes here.
-SELECT webhooks.enqueue('invoice.paid', '{"invoice_id":902,"amount":1900}', 'invoice:902:paid');
-COMMIT;
-```
-
-The event type and idempotency key are unique together for as long as the event is retained. A null key makes each call a new event. Reusing a key returns the first event ID and keeps the first payload and subscriptions. Producers can enqueue with an enabled or disabled subscriber. Disabled endpoints accumulate deliveries until re-enabled. Register a new subscription before publishing so it receives the event. Existing outbox rows stay with their original endpoints when subscriptions change.
-
-An insert trigger can use one column as the idempotency key. It sends the whole new row. Use explicit enqueue when you need to select fields or redact sensitive columns.
-
-```sql
-CREATE TRIGGER invoice_created AFTER INSERT ON public.invoices
-FOR EACH ROW EXECUTE FUNCTION webhooks.enqueue_insert('invoice.created', 'id');
-```
-
-## Create and operate endpoints
-
-Use `Authorization: Bearer $COMMITRELAY_API_KEY`. Treat the key as full administrative access. Keep it out of browser scripts and URLs. The dashboard holds it in memory until you lock or reload the page.
+Set `RECEIVER_URL` to a public HTTPS URL on port 443 with a trusted certificate. Use `curl`, `jq`, and the management key to create a subscriber:
 
 ```sh
 curl --fail-with-body -X POST "$WORKER_URL/api/endpoints" \
@@ -30,24 +8,48 @@ curl --fail-with-body -X POST "$WORKER_URL/api/endpoints" \
   -d "$(jq -n --arg url "$RECEIVER_URL" '{name:"Billing",url:$url,event_types:["invoice.paid"]}')"
 ```
 
-Copy the returned `signing_secret` to the receiver's secret manager. The API only returns a signing secret on create or rotate. Registering an endpoint validates the URL format. Delivery checks DNS and connectivity on each attempt.
+Save `signing_secret` at the receiver. Only create and rotate return it. The management key grants full API access. Keep it out of browser scripts and URLs. The dashboard holds it in memory until lock or reload.
 
-| Method and path | Input and behavior |
-|---|---|
-| `GET /api/endpoints` | List endpoint configurations and subscriptions. |
-| `POST /api/endpoints` | `name`, `url`, `event_types`. Optional `concurrency` 1–16, default 4. `rate_per_second` 1–1000, default 20. `max_attempts` 1–20, default 8. |
-| `PATCH /api/endpoints/:id` | Update `name`, `enabled`, limits, or replace `event_types`. Attempt budget applies to newly created deliveries. To change a URL, create a new endpoint. |
-| `POST /api/endpoints/:id/rotate` | Optional `overlap_seconds` 0–604800, default 86400. Both keys sign during overlap. Active overlap blocks another rotation with HTTP 409. |
-| `GET /api/deliveries` | Optional `state`, `event_id`, `endpoint_id`, `limit`, `cursor`. Pass the previous response's `next_cursor` to load older results. |
-| `GET /api/deliveries/:id` | Delivery metadata and attempt history. |
-| `POST /api/replay` | At least one of `delivery_id`, `event_id`, `endpoint_id`, `from`, `to`. Timestamps filter original delivery creation, inclusive from and exclusive to. All supplied filters must match. |
-| `POST /api/sweep` | Schedule a sweep and return HTTP 202. Regular alarms handle deliveries from then on. |
+## Enqueue
 
-Replay selects terminal original deliveries, oldest first. A replay retains the event and endpoint and has a new signed ID. Pass the same UUID `request_id` when retrying a replay request to deduplicate within retention. Keep the filters identical and use an explicit time range for a stable bulk selection. The default limit is 100 originals, maximum 1000. Replay can repeat the receiver's side effect, so use it intentionally.
+Call `webhooks.enqueue` as a trusted role with `EXECUTE`, inside the same transaction as your business write:
 
-## Verify and acknowledge
+```sql
+BEGIN;
+UPDATE invoices SET status = 'paid' WHERE id = 902;
+SELECT webhooks.enqueue('invoice.paid', '{"invoice_id":902,"amount":1900}', 'invoice:902:paid');
+COMMIT;
+```
 
-Verify the exact bytes first with a Standard Webhooks library. A receiver in Node can run the following after supplying the untouched request body and headers.
+Reusing a key for the same event type returns the original event ID and keeps its payload and deliveries until retention removes it. A null key creates a new event each time. Subscriptions apply at enqueue time, including disabled endpoints, which hold their existing deliveries until re-enabled.
+
+An insert trigger sends the entire new row. Use explicit enqueue to choose fields.
+
+```sql
+CREATE TRIGGER invoice_created AFTER INSERT ON public.invoices
+FOR EACH ROW EXECUTE FUNCTION webhooks.enqueue_insert('invoice.created', 'id');
+```
+
+## Management routes
+
+Send `Authorization: Bearer $COMMITRELAY_API_KEY` on each request.
+
+| Route | Parameters |
+| --- | --- |
+| `GET /api/endpoints` | Lists endpoints and subscriptions. |
+| `POST /api/endpoints` | `name`, `url`, `event_types`. Optional `concurrency` (1–16, default 4), `rate_per_second` (1–1000, default 20), `max_attempts` (1–20, default 8). |
+| `PATCH /api/endpoints/:id` | Changes `name`, `enabled`, limits, or `event_types`. Attempt limits apply to new deliveries. Create a new endpoint to change the URL. |
+| `POST /api/endpoints/:id/rotate` | Both keys sign for `overlap_seconds` (0–604800, default 86400). Returns 409 if an overlap is active. |
+| `GET /api/deliveries` | `state`, `event_id`, `endpoint_id`, `limit`, `cursor`. Use the response's `next_cursor` for older rows. |
+| `GET /api/deliveries/:id` | Delivery and attempt history. |
+| `POST /api/replay` | At least one of `delivery_id`, `event_id`, `endpoint_id`, `from` (inclusive), `to` (exclusive). All filters must match. |
+| `POST /api/sweep` | Schedules a sweep and returns 202. |
+
+Replay selects terminal originals, oldest first (default 100, maximum 1,000). It keeps the event and endpoint and assigns a new ID, so side effects can repeat. Reuse the same UUID `request_id` and filters to retry a replay request within retention. Use an explicit time range for bulk replay.
+
+## Receive
+
+Verify the untouched body with [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks). In Node:
 
 ```js
 import { Webhook } from "standardwebhooks";
@@ -56,12 +58,10 @@ const webhook = new Webhook(process.env.WEBHOOK_SIGNING_SECRET);
 const headers = Object.fromEntries(request.headers);
 const event = webhook.verify(await request.text(), headers);
 const deliveryId = headers["webhook-id"];
-// Insert deliveryId into a unique-key receipt table in the same transaction
-// as your side effect, or pass it to an idempotent downstream service.
 ```
 
-The body is `{"type":"invoice.paid","data":{...}}` with a maximum of 1 MiB UTF-8. Return 2xx once processing or a durable handoff succeeds. Retries keep the same `webhook-id` and sign a fresh timestamp. A duplicate delivery should also return 2xx.
+The JSON body contains `type` and `data` and is limited to 1 MiB UTF-8. Record `deliveryId` under a unique key in the same transaction as your side effect. Return 2xx for a durable handoff, completed work, or an already processed ID. Retries keep the ID and sign a fresh timestamp.
 
-Network failures, timeouts, 408, 425, 429 and 5xx are retryable. The delay uses exponential backoff with equal jitter from one to two seconds on the first failure and caps its backoff at 15 minutes. A valid `Retry-After` can extend that delay up to seven days. Other statuses are terminal. Redirects are terminal and never followed. The HTTP deadline is ten seconds.
+Timeouts, network failures, 408, 425, 429, and 5xx retry. The HTTP deadline is 10 seconds. Backoff starts at 1–2 seconds with equal jitter and caps at 15 minutes. A valid Retry-After can extend the wait up to seven days. Other responses are terminal, including redirects.
 
-The minute cron removes terminal attempts and deliveries after `RETENTION_DAYS` and removes unreferenced event bodies past the same retention threshold. Pending and leased deliveries keep their payloads. Events with no subscribers are eligible for retention cleanup and cannot be replayed from the dashboard. [Standard Webhooks specification and official libraries](https://github.com/standard-webhooks/standard-webhooks)
+Minute cron deletes terminal deliveries and attempts after `RETENTION_DAYS` (default 30). It also deletes old events with no delivery references. Pending and leased deliveries keep their payloads. Events without subscribers have no delivery to replay.
