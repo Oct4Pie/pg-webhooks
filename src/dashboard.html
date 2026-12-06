@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CommitRelay · Deliveries</title>
+<style nonce="__NONCE__">
+:root{color-scheme:light;--paper:#f7f7fa;--white:#fff;--ink:#211e2c;--muted:#696579;--rule:#e7e4ed;--accent:#5936bd;--accent-light:#eee8ff;--green:#18674c;--red:#a33143;--amber:#82540d;font-family:system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink)}button,input{font:inherit}
+button{cursor:pointer;border:1px solid var(--rule);border-radius:8px;background:var(--white);color:var(--ink);font-weight:600;padding:8px 13px}
+button:hover{background:var(--accent-light)}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button:disabled{opacity:.5;cursor:default}.primary{background:var(--accent);color:white;border-color:var(--accent)}.primary:hover{background:#472697}
+header{background:#231b36;color:#fff;border-bottom:3px solid #805ce8}.bar{max-width:1210px;margin:auto;padding:17px 32px;display:flex;justify-content:space-between;align-items:center;gap:14px}
+.brand{display:flex;align-items:center;gap:11px;font-size:19px;font-weight:740;letter-spacing:-.025em}.mark{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:#a185f5;color:#24174a;font-family:ui-monospace,monospace;font-weight:850}
+#signout{color:#e0d8f6;background:transparent;border-color:#5f536e;font-size:13px}#signout:hover{background:#423452}
+main{max-width:1210px;margin:auto;padding:36px 32px}.intro{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:24px}
+h1{font-size:40px;letter-spacing:-.055em;margin:0 0 5px;line-height:1.1}p{color:var(--muted);margin:0;font-size:14px;line-height:1.5}
+.panel{background:var(--white);border:1px solid var(--rule);border-radius:14px;box-shadow:0 2px 3px #28194806;overflow:hidden}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 17px;border-bottom:1px solid var(--rule)}
+.filters{display:flex;gap:4px;flex-wrap:wrap}.filters button{border-color:transparent;font-size:13px;color:var(--muted)}.filters [aria-pressed=true]{background:var(--accent-light);color:var(--accent)}
+#shown{white-space:nowrap}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}
+th{font-size:12px;background:#faf9fc;color:var(--muted);font-weight:650}td,th{padding:11px 16px;border-bottom:1px solid var(--rule)}td{font-size:13px;height:57px}tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#fbfaff}.event{font-weight:680;font-size:14px}.sub,.mono{font-family:ui-monospace,monospace;font-size:11px;color:var(--muted)}.sub{margin-top:3px}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:4px 7px;background:#eeedf3;color:#575167;font-weight:650;font-size:12px}.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.delivered{background:#e5f5ec;color:var(--green)}.dead{background:#fae8eb;color:var(--red)}.leased,.pending{background:#fdf1d9;color:var(--amber)}
+.rowAction{font-size:12px;padding:5px 9px}.actions{display:flex;gap:6px}.foot{border-top:1px solid var(--rule);padding:12px 17px;display:flex;align-items:center;justify-content:space-between;gap:12px}.empty{text-align:center;padding:34px}
+dialog{border:1px solid var(--rule);border-radius:15px;padding:24px;color:var(--ink);width:min(530px,calc(100vw - 32px));box-shadow:0 18px 70px #211e2c4d}dialog::backdrop{background:#241b3880}
+dialog h2{font-size:24px;letter-spacing:-.03em;margin:0 0 8px}dialog form{display:grid;gap:13px}label{font-size:13px;font-weight:650}input{padding:10px;border-radius:8px;border:1px solid #b8b0c5;width:100%;margin-top:5px}
+#attempts{padding-left:21px;font-size:13px;line-height:1.7}#attempts li{margin-bottom:6px}.error{color:var(--red)}
+[hidden]{display:none!important}
+@media(max-width:620px){main,.bar{padding-left:15px;padding-right:15px}main{padding-top:26px}h1{font-size:33px}.toolbar{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<header><div class="bar"><div class="brand"><span class="mark" aria-hidden="true">↗</span>CommitRelay</div><button id="signout" hidden>Lock dashboard</button></div></header>
+<main>
+  <div class="intro"><div><h1>Deliveries</h1><p>Track attempts, inspect failures, and replay webhooks.</p></div><button id="refresh" hidden>Refresh</button></div>
+  <section class="panel" id="panel" hidden aria-label="Webhook deliveries">
+    <div class="toolbar">
+      <div class="filters" aria-label="Filter by status">
+        <button data-state="" aria-pressed="true">All deliveries</button><button data-state="dead" aria-pressed="false">Failed</button><button data-state="pending" aria-pressed="false">Queued</button><button data-state="leased" aria-pressed="false">In flight</button><button data-state="delivered" aria-pressed="false">Delivered</button>
+      </div>
+      <p id="shown"></p>
+    </div>
+    <div class="scroll"><table><thead><tr><th scope="col">Event</th><th scope="col">Endpoint</th><th scope="col">Status</th><th scope="col">Attempts</th><th scope="col">HTTP</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead><tbody id="deliveries"></tbody></table></div>
+    <p id="empty" class="empty" hidden>No deliveries match this filter.</p>
+    <div class="foot"><p id="status" role="status"></p><button id="next" hidden>Load older</button></div>
+  </section>
+</main>
+<dialog id="login">
+  <form id="unlock">
+    <h2>Unlock deliveries</h2>
+    <p>Enter your CommitRelay management API key.</p>
+    <label>API key<input id="key" name="key" type="password" required autocomplete="off" autofocus></label>
+    <p id="loginError" class="error" role="alert" hidden></p>
+    <button type="submit" class="primary">Unlock</button>
+  </form>
+</dialog>
+<dialog id="details">
+  <h2 id="detailTitle">Delivery attempts</h2>
+  <p class="mono" id="detailId"></p>
+  <ol id="attempts"></ol>
+  <button id="closeDetails">Close</button>
+</dialog>
+<script nonce="__NONCE__">
+const $ = id => document.getElementById(id);
+let token = "", cursor = null, state = "", busy = false;
+const labels = {pending:"Queued",leased:"In flight",dead:"Failed",delivered:"Delivered"};
+const dates = new Intl.DateTimeFormat(undefined, {dateStyle:"medium",timeStyle:"medium"});
+const filters = [...document.querySelectorAll("[data-state]")];
+function make(tag, text, cls) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (cls) element.className = cls;
+  return element;
+}
+async function api(path, body) {
+  const options = {headers:{Authorization:"Bearer " + token}};
+  if (body) {
+    options.method = "POST";
+    options.headers["content-type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(path, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+function lock() {
+  token = "";
+  $("key").value = "";
+  $("deliveries").replaceChildren();
+  $("status").textContent = "";
+  $("loginError").hidden = true;
+  for (const id of ["panel","signout","refresh"]) $(id).hidden = true;
+  if ($("details").open) $("details").close();
+  if (!$("login").open) $("login").showModal();
+}
+async function details(delivery) {
+  $("detailTitle").textContent = delivery.event_type;
+  $("detailId").textContent = delivery.id;
+  $("attempts").replaceChildren(make("li", "Loading…"));
+  $("details").showModal();
+  try {
+    const result = await api("/api/deliveries/" + delivery.id);
+    const items = result.attempts.map(attempt => make("li", [
+      dates.format(new Date(attempt.started_at)), attempt.outcome || "in flight",
+      attempt.http_status ? "HTTP " + attempt.http_status : "", attempt.error || "",
+    ].filter(Boolean).join(" · ")));
+    $("attempts").replaceChildren(...(items.length ? items : [make("li","No attempts yet.")]));
+  } catch (error) { $("attempts").replaceChildren(make("li",error.message,"error")); }
+}
+async function replay(delivery, button) {
+  if (!window.confirm("Replay this webhook with a new delivery ID? The receiver may process it again.")) return;
+  button.disabled = true;
+  try {
+    const result = await api("/api/replay", {delivery_id:delivery.id});
+    $("status").textContent = result.items.length ? "Replay queued. See it under All deliveries." : "Delivery is no longer available for replay.";
+    await load();
+  } catch (error) { $("status").textContent = error.message; }
+  finally { button.disabled = false; }
+}
+function row(delivery) {
+  const tr = make("tr","");
+  const event = make("td","");
+  event.append(make("div",delivery.event_type,"event"), make("div",delivery.id.slice(0,8) + (delivery.replay_of ? " · replay" : ""),"sub"));
+  const badge = make("td","");
+  badge.append(make("span",labels[delivery.state], "pill " + delivery.state));
+  const http = make("td", String(delivery.http_status ?? "—"),"mono");
+  if (delivery.reason) http.title = delivery.reason;
+  const actions = make("td","");
+  const group = make("div","","actions");
+  const view = make("button","Details","rowAction");
+  view.addEventListener("click", () => details(delivery));
+  group.append(view);
+  if (["dead","delivered"].includes(delivery.state) && !delivery.replay_of) {
+    const button = make("button","Replay","rowAction");
+    button.addEventListener("click", () => replay(delivery, button));
+    group.append(button);
+  }
+  actions.append(group);
+  tr.append(event, make("td",delivery.endpoint), badge, make("td",delivery.attempt_count + " / " + delivery.max_attempts,"mono"),
+    http, make("td",dates.format(new Date(delivery.created_at))), actions);
+  return tr;
+}
+async function load(older = false) {
+  if (busy) return;
+  busy = true;
+  const activeToken = token;
+  for (const button of [...filters,$("next"),$("refresh")]) button.disabled = true;
+  try {
+    const query = new URLSearchParams({limit:"25"});
+    if (state) query.set("state", state);
+    if (older && cursor) query.set("cursor", cursor);
+    const result = await api("/api/deliveries?" + query);
+    if (activeToken !== token) return;
+    cursor = result.next_cursor;
+    if (!older) $("deliveries").replaceChildren();
+    $("deliveries").append(...result.items.map(row));
+    const count = $("deliveries").children.length;
+    $("empty").hidden = count !== 0;
+    $("shown").textContent = count + (count === 1 ? " delivery" : " deliveries");
+    $("next").hidden = !cursor;
+    filters.forEach(button => button.setAttribute("aria-pressed",String(button.dataset.state === state)));
+  } finally {
+    busy = false;
+    for (const button of [...filters,$("next"),$("refresh")]) button.disabled = false;
+  }
+}
+function report(error) { $("status").textContent = error.message; }
+$("unlock").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.submitter;
+  button.disabled = true;
+  token = $("key").value;
+  $("key").value = "";
+  try {
+    await load();
+    $("login").close();
+    for (const id of ["panel","signout","refresh"]) $(id).hidden = false;
+  } catch (error) {
+    token = "";
+    $("loginError").textContent = error.message;
+    $("loginError").hidden = false;
+  } finally { button.disabled = false; }
+});
+$("login").addEventListener("cancel", event => event.preventDefault());
+$("signout").addEventListener("click",lock);
+$("refresh").addEventListener("click",() => { $("status").textContent = ""; load().catch(report); });
+$("next").addEventListener("click",() => load(true).catch(report));
+$("closeDetails").addEventListener("click",() => $("details").close());
+filters.forEach(button => button.addEventListener("click",() => {
+  state = button.dataset.state;
+  $("status").textContent = "";
+  load().catch(report);
+}));
+lock();
+</script>
+</body>
+</html>

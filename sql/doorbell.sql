@@ -9,6 +9,10 @@ REVOKE ALL ON webhooks.doorbell FROM PUBLIC;
 CREATE OR REPLACE FUNCTION webhooks.ring() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
+    IF current_setting('commitrelay.rang', true) = 'yes' THEN
+        RETURN NULL;
+    END IF;
+    PERFORM set_config('commitrelay.rang', 'yes', true);
     PERFORM net.http_post(
         url := d.url,
         body := '{}'::jsonb,
@@ -24,4 +28,4 @@ $$;
 REVOKE EXECUTE ON FUNCTION webhooks.ring() FROM PUBLIC;
 
 CREATE OR REPLACE TRIGGER commitrelay_doorbell AFTER INSERT ON webhooks.events
-FOR EACH STATEMENT EXECUTE FUNCTION webhooks.ring();
+FOR EACH ROW EXECUTE FUNCTION webhooks.ring();

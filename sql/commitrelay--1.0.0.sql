@@ -30,7 +30,7 @@ CREATE TABLE webhooks.events (
     object_key text,
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (event_type, idempotency_key),
-    CHECK ((body IS NULL) <> (object_key IS NULL))
+    CHECK (body IS NOT NULL OR object_key IS NOT NULL)
 );
 
 CREATE TABLE webhooks.outbox (

@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "commitrelay",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [{"type": "Text", "globs": ["**/*.html"]}],
+  "vars": {"RETENTION_DAYS": "30"},
+  "durable_objects": {
+    "bindings": [
+      {"name": "SWEEPER", "class_name": "Sweeper"},
+      {"name": "ENDPOINTS", "class_name": "EndpointGate"}
+    ]
+  },
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Sweeper", "EndpointGate"]}],
+  "hyperdrive": [{"binding": "DATABASE", "id": "00000000000000000000000000000000"}],
+  "r2_buckets": [{"binding": "PAYLOADS", "bucket_name": "commitrelay-payloads"}],
+  "triggers": {"crons": ["* * * * *"]},
+  "observability": {"enabled": true}
+}
