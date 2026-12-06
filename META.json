@@ -1,0 +1,16 @@
+{
+  "name": "commitrelay",
+  "abstract": "Transactional outbox for signed and retryable Postgres webhooks",
+  "version": "1.0.0",
+  "maintainer": "oct4pie <65843843+Oct4Pie@users.noreply.github.com>",
+  "license": "mit",
+  "provides": {
+    "commitrelay": {
+      "file": "sql/commitrelay--1.0.0.sql",
+      "version": "1.0.0"
+    }
+  },
+  "prereqs": {"runtime": {"requires": {"PostgreSQL": "15.0.0"}}},
+  "meta-spec": {"version": "1.0.0", "url": "https://pgxn.org/meta/spec.txt"},
+  "generated_by": "CommitRelay"
+}
